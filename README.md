@@ -27,9 +27,9 @@ Por defecto es `/api`: recomendado en producción con reverse proxy hacia el bac
 
 - Login y sesión con token de seis horas; menú y formularios filtrados por rol. El servidor valida cada operación.
 - Dashboard con totales reales de planes activos, familias y usuarios autorizados.
-- Planes: altas, edición, archivo lógico, beneficios, parcela/cremación, tarifa inicial y ajustes semestrales históricos.
+- Planes: altas, edición, archivo lógico, beneficios, parcela/cremación, tarifa inicial y ajustes semestrales históricos; la nueva tarifa puede cargarse cualquier día con vigencia desde el día 1.
 - Usuarios: cuatro roles, altas, edición/cambio de contraseña y bajas (sólo Administrador).
 - Grupos familiares: titular, cónyuge, hijos y adherentes, datos completos y fecha de nacimiento; plan compartible.
-- Cuotas: generación por grupo y mes, pagos manuales incluso atrasados, saldos e historial de ajustes.
+- Cuotas: generación por grupo y mes, pagos manuales incluso atrasados, saldos e historial de ajustes. Las cuotas pagadas conservan su importe; si una rebaja de una cuota abierta deja cobros anteriores por encima del nuevo importe, se muestran los recibos originales y el excedente histórico sin crear saldo pendiente.
 
 No hay endpoints globales de cuotas ni reportes de recaudación agregados en el backend; el portal consulta cuotas por grupo familiar.

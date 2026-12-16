@@ -28,8 +28,12 @@ Administrador y Vendedor SHALL poder crear, editar y eliminar grupos, selecciona
 - **THEN** el grupo aparece con sus integrantes y cobertura seleccionada
 
 ### Requirement: Cuotas y pagos
-Administrador, Contador y Cobrador SHALL poder generar cuotas por grupo y período, consultar estado, pagos e historial de ajustes, y registrar pagos manuales incluidos atrasados; SHALL mostrar errores de conflictos y sobrepagos del backend.
+Administrador, Contador y Cobrador SHALL poder generar cuotas por grupo y período, consultar estado, pagos e historial de ajustes, y registrar pagos manuales incluidos atrasados; SHALL mostrar errores de conflictos y pagos nuevos superiores al saldo. Cuando una nueva tarifa deje el importe de una cuota abierta por debajo de cobros anteriores, SHALL mostrarse el importe actualizado, el cobro histórico y el saldo sin deuda, sin ocultar el excedente cobrado.
 
 #### Scenario: Cobro atrasado
 - **WHEN** un Cobrador ingresa fecha posterior al mes de la cuota y monto permitido
 - **THEN** el pago queda visible con fecha y referencia originales y el saldo cambia
+
+#### Scenario: Rebaja posterior a un pago parcial
+- **WHEN** el importe de una cuota con pagos parciales se reduce por debajo de lo cobrado
+- **THEN** la interfaz muestra la cuota pagada, el pago original y el ajuste histórico sin permitir nuevos cobros

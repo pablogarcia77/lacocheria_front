@@ -131,6 +131,13 @@ const PERIOD_FORMAT = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'n
                   <div class="rounded-lg bg-slate-50 p-4"><p class="text-slate-600">Pagado</p><p class="mt-1 text-lg font-semibold text-slate-900">{{ installment.paidAmount | currency:'ARS':'symbol':'1.2-2':'es-AR' }}</p></div>
                   <div class="rounded-lg bg-slate-50 p-4"><p class="text-slate-600">Saldo</p><p class="mt-1 text-lg font-semibold text-slate-900">{{ balance(installment) | currency:'ARS':'symbol':'1.2-2':'es-AR' }}</p></div>
                 </div>
+                @if (installment.paidAmount > installment.amount) {
+                  <p class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="note">
+                    Los pagos históricos superan el importe ajustado en
+                    {{ installment.paidAmount - installment.amount | currency:'ARS':'symbol':'1.2-2':'es-AR' }}.
+                    No hay saldo pendiente; los recibos originales se conservan.
+                  </p>
+                }
 
                 @if (canWrite && installment.status !== 'PAGADA' && balance(installment) > 0) {
                   <form class="space-y-4 border-t border-slate-200 pt-5" (ngSubmit)="addPayment()">
