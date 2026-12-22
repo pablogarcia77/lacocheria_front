@@ -2,13 +2,14 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
-interface AppConfig { apiUrl: string; }
+interface AppConfig { apiUrl: string; receiptFormat?: 'ticket80' | 'a4'; }
 declare global { interface Window { __LACOCHERIA_CONFIG__?: AppConfig; } }
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
   readonly baseUrl = (window.__LACOCHERIA_CONFIG__?.apiUrl || '/api').replace(/\/$/, '');
+  readonly receiptFormat = window.__LACOCHERIA_CONFIG__?.receiptFormat === 'a4' ? 'a4' : 'ticket80';
 
   get<T>(path: string): Observable<T> { return this.http.get<T>(this.baseUrl + path); }
   post<T>(path: string, body: unknown): Observable<T> { return this.http.post<T>(this.baseUrl + path, body); }

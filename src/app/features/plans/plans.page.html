@@ -5,39 +5,80 @@
       <h1 class="page-title">Planes y tarifas</h1>
       <p class="page-intro">Cada cobertura, sus prestaciones y el valor que corresponde a cada período.</p>
     </div>
-    @if (canManage) {
-      <button type="button" class="btn-primary" (click)="startCreate()" [disabled]="busy">+ Nuevo plan</button>
-    }
+    <div class="heading-actions">
+      @if (canManage && selected()?.active && !creating() && !editing() && !addingTariff()) {
+        <button type="button" class="btn-outline" (click)="startTariff()" [disabled]="busy">+ Nueva tarifa</button>
+        <button type="button" class="btn-outline" (click)="startEdit()" [disabled]="busy">Editar plan</button>
+      }
+      @if (canManage) {
+        <button type="button" class="btn-primary" (click)="startCreate()" [disabled]="busy">+ Nuevo plan</button>
+      }
+    </div>
   </header>
 
+  <div class="mb-5 grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-4" aria-label="Resumen del plan seleccionado">
+    <div class="panel kpi"><span class="kpi-label">Grupos familiares activos</span>
+      @if (loadingFamilies() || loading()) {
+        <strong role="status">…</strong>
+      } @else if (familiesError() || listError() || !selected()) {
+        <strong>—</strong>
+      } @else { <strong>{{ activeGroupCount() }}</strong> }
+      <small>Grupos registrados vinculados a este plan mientras está activo.</small>
+      @if (familiesError()) { <span class="kpi-error" role="alert">No se pudieron cargar las familias.
+        <button type="button" class="retry" (click)="loadFamilies()">Reintentar</button></span> }
+      <a routerLink="/familias">Ver familias →</a>
+    </div>
+    <div class="panel kpi"><span class="kpi-label">Beneficios activos</span>
+      @if (loading() || listError() || !selected()) { <strong>—</strong> } @else { <strong>{{ activeBenefitCount() }}</strong> }
+      <small>Prestaciones del plan seleccionado mientras está activo.</small>
+    </div>
+    <div class="panel kpi col-span-2 md:col-span-1"><span class="kpi-label">Adherente / mes</span>
+      @if (selected(); as currentPlan) {
+        @if (currentTariff(currentPlan); as tariff) { <strong class="money">{{ money(tariff.adherentFee) }}</strong> }
+        @else { <strong>—</strong> }
+        <small>{{ currentPlan.active ? 'Tarifa vigente' : 'Tarifa histórica de referencia' }} de {{ currentPlan.name }}.</small>
+      } @else {
+        <strong>—</strong><small>Seleccioná un plan para ver el cargo.</small>
+      }
+    </div>
+  </div>
+
   <div class="workspace">
-    <aside class="catalog panel" aria-label="Listado de planes">
+    <aside class="catalog panel" aria-label="Catálogo de planes">
       <div class="catalog-heading">
-        <div>
-          <p class="eyebrow">Catálogo vigente</p>
-          <h2>Planes activos</h2>
-        </div>
-        <span class="count">{{ plans().length }}</span>
+        <div><p class="eyebrow">Catálogo de coberturas</p><h2>Planes</h2></div>
       </div>
-      @if (listError()) {
-        <div class="catalog-message alert-error" role="alert">{{ listError() }}
-          <button type="button" class="retry" (click)="loadPlans()">Reintentar</button>
+      <div class="catalog-tabs" aria-label="Estado de los planes">
+        <button type="button" [class.current]="catalogTab() === 'active'" [attr.aria-pressed]="catalogTab() === 'active'"
+          (click)="switchCatalog('active')" [disabled]="busy || creating() || editing() || addingTariff()">Activos <span class="count">{{ plans().length }}</span></button>
+        <button type="button" [class.current]="catalogTab() === 'archived'" [attr.aria-pressed]="catalogTab() === 'archived'"
+          (click)="switchCatalog('archived')" [disabled]="busy || creating() || editing() || addingTariff()">Archivados <span class="count">{{ archivedPlans().length }}</span></button>
+      </div>
+      <label class="catalog-search" for="plan-search">Buscar por nombre o #ID
+        <input id="plan-search" type="search" placeholder="Nombre o #ID" [ngModel]="search()"
+          (ngModelChange)="searchPlans($event)" [ngModelOptions]="{standalone: true}" [disabled]="busy || creating() || editing() || addingTariff()" />
+      </label>
+      @if (catalogTab() === 'active' ? listError() : archivedError()) {
+        <div class="catalog-message alert-error" role="alert">{{ catalogTab() === 'active' ? listError() : archivedError() }}
+          <button type="button" class="retry" (click)="catalogTab() === 'active' ? loadPlans() : loadArchived()">Reintentar</button>
         </div>
       }
-      @if (loading()) {
+      @if (catalogTab() === 'active' ? loading() : loadingArchived()) {
         <p class="catalog-message muted" role="status">Cargando planes…</p>
-      } @else if (!plans().length && !listError()) {
-        <div class="empty-state catalog-message">Aún no hay planes activos.</div>
+      } @else if (!visiblePlans().length && !(catalogTab() === 'active' ? listError() : archivedError())) {
+        <p class="empty-state catalog-message">{{ search() ? 'No hay planes que coincidan con la búsqueda.' :
+          (catalogTab() === 'active' ? 'Aún no hay planes activos.' : 'Aún no hay planes archivados.') }}</p>
       } @else {
         <div class="plan-list">
-          @for (plan of plans(); track plan.id) {
+          @for (plan of visiblePlans(); track plan.id) {
             <button type="button" class="plan-card" [class.active]="selected()?.id === plan.id && !creating()"
               [attr.aria-current]="selected()?.id === plan.id && !creating() ? 'true' : null"
               (click)="open(plan.id)" [disabled]="busy">
               <span class="plan-card-top"><strong>{{ plan.name }}</strong><span class="plan-card-arrow" aria-hidden="true">↗</span></span>
-              <span class="plan-card-service">{{ serviceLabel(plan.funeralService) }} · {{ plan.minAge }} a {{ plan.maxAge }} años</span>
+              <span class="plan-card-service">#{{ plan.id }} · Cobertura familiar de {{ plan.minAge }} a {{ plan.maxAge }} años</span>
+              <span class="plan-card-benefits">{{ plan.benefits.length }} {{ plan.benefits.length === 1 ? 'beneficio' : 'beneficios' }}</span>
               @if (currentTariff(plan); as tariff) {
-                <span class="plan-card-price">{{ money(tariff.monthlyFee) }} <small>/ mes</small></span>
+                <span class="plan-card-price money">{{ money(tariff.monthlyFee) }} <small>/ mes</small></span>
               } @else {
                 <span class="plan-card-price pending-price">Sin tarifa vigente</span>
               }
@@ -45,14 +86,6 @@
           }
         </div>
       }
-      <form class="lookup" (ngSubmit)="findById()">
-        <label for="plan-lookup">Consultar un plan archivado</label>
-        <div class="lookup-row">
-          <input id="plan-lookup" name="lookupId" type="number" min="1" step="1" placeholder="ID del plan"
-            [(ngModel)]="lookupId" aria-label="ID de plan archivado" />
-          <button type="submit" class="btn-outline" [disabled]="busy || loadingDetail()">Ver</button>
-        </div>
-      </form>
     </aside>
 
     <div class="detail-column">
@@ -80,15 +113,10 @@
             <label class="field">Edad máxima
               <input name="maxAge" type="number" min="0" step="1" required [(ngModel)]="draft.maxAge" />
             </label>
-            <label class="field">Servicio funerario
-              <select name="funeralService" [(ngModel)]="draft.funeralService">
-                <option value="PARCELA">Parcela</option>
-                <option value="CREMACION">Cremación</option>
-              </select>
-            </label>
-            <label class="field form-wide">Detalle del servicio
+            <p class="field form-wide">Parcela o cremación, a elección del titular</p>
+            <label class="field form-wide">Detalle del servicio funerario (común a ambas opciones)
               <textarea name="funeralDetails" rows="3" maxlength="2000" required [(ngModel)]="draft.funeralDetails"
-                placeholder="Describí el alcance del servicio incluido"></textarea>
+                placeholder="Describí el alcance incluido tanto para parcela como para cremación"></textarea>
             </label>
           </div>
 
@@ -119,7 +147,7 @@
 
           @if (creating()) {
             <div class="initial-tariff">
-              <div><p class="section-caption">Tarifa inicial</p><p class="muted">La vigencia debe comenzar el primer día de un mes.</p></div>
+              <div><p class="section-caption">Tarifa inicial</p><p class="muted">La vigencia debe empezar el día 1 de un mes; las siguientes tarifas deben separarse al menos seis meses.</p></div>
               <div class="form-grid">
                 <label class="field">Vigente desde
                   <input name="initialDate" type="date" required [(ngModel)]="initialTariff.effectiveFrom" />
@@ -143,22 +171,22 @@
         <article class="panel plan-detail">
           <div class="detail-header">
             <div>
-              <p class="eyebrow">Plan {{ plan.id }} · {{ plan.active ? 'Cobertura activa' : 'Archivo' }}</p>
+              <p class="eyebrow">Plan #{{ plan.id }} · {{ plan.active ? 'Cobertura activa' : 'Archivado' }}</p>
               <h2>{{ plan.name }}</h2>
-              <div class="detail-tags"><span class="badge">{{ serviceLabel(plan.funeralService) }}</span>
+              <div class="detail-tags"><span class="badge">Parcela o cremación, a elección del titular</span>
                 @if (!plan.active) { <span class="badge archived">Archivado</span> }
                 <span class="age-tag">Edades de {{ plan.minAge }} a {{ plan.maxAge }} años</span>
               </div>
             </div>
             @if (canManage && plan.active) {
-              <button type="button" class="btn-outline" (click)="startEdit()" [disabled]="busy">Editar plan</button>
+              <button type="button" class="btn-quiet !text-red-800" (click)="requestArchive()" [disabled]="busy">Archivar plan</button>
             }
           </div>
           <div class="price-band">
-            <div><p class="eyebrow">Cuota mensual vigente</p>
+            <div><p class="eyebrow">{{ plan.active ? 'Cuota mensual vigente' : 'Cuota histórica de referencia' }}</p>
               @if (currentTariff(plan); as tariff) {
-                <p class="hero-price">{{ money(tariff.monthlyFee) }}</p>
-                <span class="price-footnote">Desde el {{ date(tariff.effectiveFrom) }} · Adherente {{ money(tariff.adherentFee) }}</span>
+                <p class="hero-price money">{{ money(tariff.monthlyFee) }}</p>
+                <span class="price-footnote">Desde el {{ date(tariff.effectiveFrom) }} · Adherente <span class="money">{{ money(tariff.adherentFee) }}</span> / mes</span>
               } @else {
                 <p class="hero-price no-price">Sin tarifa vigente</p>
                 <span class="price-footnote">Consultá el historial para ver las próximas vigencias.</span>
@@ -166,6 +194,13 @@
             </div>
             <span class="price-decoration" aria-hidden="true">LC</span>
           </div>
+          <div class="detail-tabs" aria-label="Información del plan">
+            <button type="button" [class.current]="detailTab() === 'benefits'" [attr.aria-pressed]="detailTab() === 'benefits'"
+              (click)="detailTab.set('benefits')">Prestaciones y beneficios</button>
+            <button type="button" [class.current]="detailTab() === 'history'" [attr.aria-pressed]="detailTab() === 'history'"
+              (click)="detailTab.set('history')">Historial de tarifas</button>
+          </div>
+          @if (detailTab() === 'benefits') {
           <div class="detail-body">
             <div class="detail-section">
               <p class="section-caption">Servicio funerario</p>
@@ -177,30 +212,22 @@
                 <div class="benefit-list">
                   @for (benefit of plan.benefits; track $index) {
                     <div class="benefit-item"><div><strong>{{ benefitLabel(benefit.type) }}</strong><p>{{ benefit.description }}</p></div>
-                      @if (benefit.discountPercent != null) { <span class="discount">{{ benefit.discountPercent }} %</span> }
+                      <span class="discount">{{ benefit.discountPercent != null ? benefit.discountPercent + ' %' : 'Incluido' }}</span>
                     </div>
                   }
                 </div>
               } @else { <p class="muted">Este plan no tiene beneficios adicionales.</p> }
             </div>
           </div>
-          @if (canManage && plan.active) {
-            <div class="danger-zone"><span>¿Este plan ya no se ofrece?</span>
-              <button type="button" class="archive-button" (click)="archive()" [disabled]="busy">
-                {{ archiving() ? 'Archivando…' : 'Archivar plan' }}
-              </button>
-            </div>
           }
         </article>
 
+        @if (detailTab() === 'history') {
         <section class="panel tariff-panel" aria-labelledby="history-heading">
           <div class="section-heading">
             <div><p class="eyebrow">Evolución del valor</p><h2 id="history-heading">Historial de tarifas</h2></div>
-            @if (canManage && plan.active && !addingTariff()) {
-              <button type="button" class="btn-outline" (click)="startTariff()" [disabled]="busy">+ Nueva tarifa</button>
-            }
           </div>
-          <p class="muted tariff-hint">Cada nueva vigencia debe empezar el día 1 y estar separada al menos seis meses de las demás.</p>
+          <p class="muted tariff-hint">Cada nueva vigencia debe empezar el día 1 de un mes y estar separada al menos seis meses de las demás.</p>
           @if (addingTariff()) {
             <form class="tariff-form" (ngSubmit)="saveTariff()">
               <div class="form-grid">
@@ -221,26 +248,48 @@
               </div>
             </form>
           }
-          @if (historyError()) { <p class="alert-error" role="alert">No se pudo actualizar el historial: {{ historyError() }}</p> }
+          @if (historyError()) { <p class="alert-error" role="alert">No se pudo actualizar el historial: {{ historyError() }}
+            <button type="button" class="retry" (click)="loadHistoryForSelection()">Reintentar</button></p> }
           @if (loadingHistory()) { <p class="muted" role="status">Actualizando historial…</p> }
           @if (history().length) {
             <div class="table-wrap"><table>
-              <thead><tr><th scope="col">Vigente desde</th><th scope="col">Cuota mensual</th><th scope="col">Adherente</th><th scope="col">Registrada</th></tr></thead>
+              <thead><tr><th scope="col">Vigente desde</th><th scope="col">Cuota · ARS</th><th scope="col">Adherente · ARS</th><th scope="col">Variación</th><th scope="col">Registrada</th></tr></thead>
               <tbody>
-                @for (tariff of history(); track tariff.id) {
-                  <tr><td>{{ date(tariff.effectiveFrom) }}</td><td class="amount">{{ money(tariff.monthlyFee) }}</td>
-                    <td>{{ money(tariff.adherentFee) }}</td><td>{{ tariff.updatedAt | date:'dd/MM/yyyy HH:mm' }}</td></tr>
+                @for (tariff of history(); track tariff.id; let index = $index) {
+                  <tr><td>{{ date(tariff.effectiveFrom) }}</td><td class="amount money">{{ money(tariff.monthlyFee) }}</td>
+                    <td class="money">{{ money(tariff.adherentFee) }}</td><td class="money">{{ variation(index) }}</td>
+                    <td>{{ tariff.updatedAt | date:'dd/MM/yyyy HH:mm' }}</td></tr>
                 }
               </tbody>
             </table></div>
           } @else if (!loadingHistory() && !historyError()) { <p class="empty-state">No hay tarifas registradas.</p> }
         </section>
+        }
       } @else if (!detailError()) {
         <div class="panel empty-detail"><span class="empty-monogram" aria-hidden="true">LC</span>
           <h2>Una cobertura para cada familia</h2>
-          <p>Seleccioná un plan activo para conocer sus servicios, beneficios y tarifas.</p>
+          <p>Seleccioná un plan {{ catalogTab() === 'active' ? 'activo' : 'archivado' }} para conocer sus servicios, beneficios y tarifas.</p>
         </div>
       }
     </div>
   </div>
+  <dialog #archiveDialog class="m-auto w-[min(92vw,30rem)] max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 text-ink shadow-2xl backdrop:bg-black/60 sm:p-7" aria-labelledby="archive-title" (cancel)="archiving() && $event.preventDefault()">
+    @if (selected(); as plan) {
+      <h2 id="archive-title" class="mb-4 font-display text-3xl">Archivar {{ plan.name }}</h2>
+      <p class="text-sm leading-relaxed">El plan dejará de ofrecerse, pero permanecerá disponible en Archivados. Los grupos familiares registrados conservarán su vínculo.</p>
+      @if (loadingFamilies()) { <p role="status">Consultando grupos vinculados…</p> }
+      @else if (familiesError()) {
+        <p class="alert-error" role="alert">No se pudo consultar el total de grupos vinculados: {{ familiesError() }}</p>
+        <button type="button" class="btn-outline" (click)="loadFamilies()">Reintentar consulta</button>
+      } @else {
+        <p class="rounded-lg bg-emerald-50 p-4 text-sm">Total de grupos vinculados: <strong class="tabular-nums">{{ linkedGroups(plan.id) }}</strong></p>
+      }
+      @if (archiveError()) { <p class="alert-error" role="alert">{{ archiveError() }}</p> }
+      <div class="form-actions">
+        <button type="button" class="btn-outline" (click)="closeArchive()" [disabled]="archiving()">Cancelar</button>
+        <button type="button" class="btn-primary" (click)="archive()" [disabled]="archiving() || loadingFamilies() || !!familiesError()">
+          {{ archiving() ? 'Archivando…' : 'Confirmar archivo' }}</button>
+      </div>
+    }
+  </dialog>
 </section>

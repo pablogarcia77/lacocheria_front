@@ -2,24 +2,25 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { Role } from '../core/models';
+import { IconComponent, IconName } from '../shared/icon.component';
 
-interface NavigationItem { label: string; path: string; index: string; roles?: Role[]; }
+interface NavigationItem { label: string; path: string; icon: IconName; roles?: Role[]; }
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent],
   template: `
     <div class="min-h-screen bg-ivory lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
       <aside class="bg-deep text-white flex flex-col lg:sticky lg:top-0 lg:h-screen min-h-[76px]">
         <div class="flex items-center justify-between px-6 py-6 border-b border-white/10">
-          <a routerLink="/dashboard" class="flex items-center gap-3 text-white no-underline" (click)="menuOpen.set(false)"><span class="w-9 h-9 rounded-full border border-gold/70 text-gold font-display text-2xl grid place-items-center">L</span><span class="tracking-[.17em] text-[.66rem] uppercase font-semibold leading-5">La Cochería<br><span class="text-sage/70 tracking-[.25em] text-[.58rem]">Administración</span></span></a>
+          <a routerLink="/dashboard" class="flex items-center gap-3 text-white no-underline" (click)="menuOpen.set(false)"><span class="w-9 h-9 rounded-full border border-gold/70 text-gold font-display text-lg italic grid place-items-center">LC</span><span class="tracking-[.17em] text-[.66rem] uppercase font-semibold leading-5">La Cochería<br><span class="text-sage/70 tracking-[.25em] text-[.58rem]">Administración</span></span></a>
           <button type="button" class="lg:hidden text-white text-2xl" aria-label="Abrir menú" (click)="menuOpen.update(value => !value)">☰</button>
         </div>
         <nav class="px-4 pt-8 flex-1 lg:block" aria-label="Navegación principal" [class.hidden]="!menuOpen()">
           <div class="text-[.62rem] text-white/35 uppercase tracking-[.23em] px-4 mb-4">Espacio de trabajo</div>
           @for (item of navigation; track item.path) {
             @if (!item.roles || auth.can(item.roles)) {
-              <a [routerLink]="item.path" routerLinkActive="!bg-white/10 !text-white border-l-2 !border-gold" [routerLinkActiveOptions]="{ exact: item.path === '/dashboard' }" (click)="menuOpen.set(false)" class="flex items-center gap-4 rounded-r-md border-l-2 border-transparent text-white/55 hover:text-white hover:bg-white/5 px-4 py-3.5 text-sm transition-colors mb-1 no-underline"><span class="text-[.65rem] text-gold/70 font-bold tracking-wider">{{ item.index }}</span>{{ item.label }}</a>
+              <a [routerLink]="item.path" routerLinkActive="!bg-white/10 !text-white border-l-2 !border-gold" [routerLinkActiveOptions]="{ exact: item.path === '/dashboard' }" (click)="menuOpen.set(false)" class="flex items-center gap-3 rounded-r-md border-l-2 border-transparent text-white/65 hover:text-white hover:bg-white/5 px-4 py-3.5 text-sm transition-colors mb-1 no-underline"><app-icon [name]="item.icon" class="text-gold/80" /><span>{{ item.label }}</span></a>
             }
           }
         </nav>
@@ -43,11 +44,11 @@ export class ShellPage {
   readonly auth = inject(AuthService);
   readonly menuOpen = signal(false);
   readonly navigation: NavigationItem[] = [
-    { label: 'Resumen', path: '/dashboard', index: '01' },
-    { label: 'Planes y beneficios', path: '/planes', index: '02' },
-    { label: 'Grupos familiares', path: '/familias', index: '03' },
-    { label: 'Cuotas y pagos', path: '/cuotas', index: '04' },
-    { label: 'Usuarios y roles', path: '/usuarios', index: '05', roles: ['ADMINISTRADOR'] },
+    { label: 'Resumen', path: '/dashboard', icon: 'layout-dashboard' },
+    { label: 'Planes y beneficios', path: '/planes', icon: 'shield-check' },
+    { label: 'Grupos familiares', path: '/familias', icon: 'users' },
+    { label: 'Cuotas y pagos', path: '/cuotas', icon: 'receipt' },
+    { label: 'Usuarios y roles', path: '/usuarios', icon: 'user-cog', roles: ['ADMINISTRADOR'] },
   ];
   roleLabel(role: Role | undefined): string {
     return { ADMINISTRADOR: 'Administrador', CONTADOR: 'Contador', VENDEDOR: 'Vendedor', COBRADOR: 'Cobrador' }[role || 'VENDEDOR'];

@@ -1,15 +1,15 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ApiService, apiError } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Benefit, BenefitType, FuneralService, Plan, PlanDetails, Tariff, TariffInput } from '../../core/models';
+import { Benefit, BenefitType, Family, Plan, PlanDetails, Tariff, TariffInput } from '../../core/models';
 
 interface PlanDraft {
   name: string;
   minAge: number | null;
   maxAge: number | null;
-  funeralService: FuneralService;
   funeralDetails: string;
   benefits: Benefit[];
 }
@@ -26,27 +26,54 @@ const BENEFIT_LABELS: Record<BenefitType, string> = {
 };
 const CURRENCY = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
 const DATE = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'long', year: 'numeric' });
-
+const PERCENT = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
 @Component({
   selector: 'app-plans-page',
   standalone: true,
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, RouterLink],
   templateUrl: './plans.page.html',
   styleUrl: './plans.page.css',
 })
 export class PlansPage implements OnInit {
   private readonly api = inject(ApiService);
   readonly auth = inject(AuthService);
+  @ViewChild('archiveDialog') archiveDialog?: ElementRef<HTMLDialogElement>;
   readonly plans = signal<Plan[]>([]);
+  readonly archivedPlans = signal<Plan[]>([]);
+  readonly families = signal<Family[]>([]);
+  readonly catalogTab = signal<'active' | 'archived'>('active');
+  readonly detailTab = signal<'benefits' | 'history'>('benefits');
+  readonly search = signal('');
+  readonly visiblePlans = computed(() => {
+    const query = this.search().trim().toLocaleLowerCase('es-AR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const idQuery = query.replace(/^#/, '');
+    const list = this.catalogTab() === 'active' ? this.plans() : this.archivedPlans();
+    return query ? list.filter(plan =>
+      plan.name.toLocaleLowerCase('es-AR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(query) ||
+      String(plan.id).includes(idQuery)) : list;
+  });
+  readonly activeGroupCount = computed(() => {
+    const plan = this.selected();
+    return plan?.active ? this.families().filter(family => family.planId === plan.id).length : 0;
+  });
+  readonly activeBenefitCount = computed(() => {
+    const plan = this.selected();
+    return plan?.active ? plan.benefits.length : 0;
+  });
   readonly selected = signal<Plan | null>(null);
   readonly history = signal<Tariff[]>([]);
   readonly loading = signal(true);
+  readonly loadingArchived = signal(true);
+  readonly loadingFamilies = signal(true);
   readonly loadingDetail = signal(false);
   readonly loadingHistory = signal(false);
   readonly saving = signal(false);
   readonly savingTariff = signal(false);
   readonly archiving = signal(false);
   readonly listError = signal('');
+  readonly archivedError = signal('');
+  readonly familiesError = signal('');
+  readonly archiveError = signal('');
   readonly detailError = signal('');
   readonly historyError = signal('');
   readonly formError = signal('');
@@ -59,27 +86,116 @@ export class PlansPage implements OnInit {
   draft: PlanDraft = this.newDraft();
   initialTariff: TariffDraft = this.newTariff();
   nextTariff: TariffDraft = this.newTariff();
-  lookupId: number | null = null;
   private detailRequest = 0;
   private historyRequest = 0;
+  private activeListRequest = 0;
+  private archivedListRequest = 0;
+  private familiesRequest = 0;
 
-  ngOnInit(): void { this.loadPlans(true); }
+  ngOnInit(): void {
+    this.loadPlans();
+    this.loadArchived();
+    this.loadFamilies();
+  }
+
+  loadHistoryForSelection(): void {
+    const plan = this.selected();
+    if (plan) this.loadHistory(plan);
+  }
 
   get canManage(): boolean { return this.auth.can(['ADMINISTRADOR']); }
 
   get busy(): boolean { return this.saving() || this.savingTariff() || this.archiving(); }
 
-  loadPlans(selectFirst = false): void {
+  loadPlans(): void {
+    const request = ++this.activeListRequest;
     this.loading.set(true);
     this.listError.set('');
     this.api.get<Plan[]>('/plans').subscribe({
       next: plans => {
+        if (request !== this.activeListRequest) return;
         this.plans.set(plans);
         this.loading.set(false);
-        if (selectFirst && plans.length && !this.selected() && !this.creating() && !this.loadingDetail()) this.open(plans[0].id);
+        if (this.catalogTab() === 'active' && !this.selected() && !this.creating() && !this.loadingDetail() && plans.length) {
+          this.selectFirstVisible();
+        }
       },
-      error: error => { this.listError.set(apiError(error)); this.loading.set(false); },
+      error: error => {
+        if (request !== this.activeListRequest) return;
+        this.listError.set(apiError(error));
+        this.loading.set(false);
+      },
     });
+  }
+
+  loadArchived(): void {
+    const request = ++this.archivedListRequest;
+    this.loadingArchived.set(true);
+    this.archivedError.set('');
+    this.api.get<Plan[]>('/plans?active=false').subscribe({
+      next: plans => {
+        if (request !== this.archivedListRequest) return;
+        this.archivedPlans.set(plans);
+        this.loadingArchived.set(false);
+        if (this.catalogTab() === 'archived' && !this.selected() && !this.creating() && !this.loadingDetail()) this.selectFirstVisible();
+      },
+      error: error => {
+        if (request !== this.archivedListRequest) return;
+        this.archivedError.set(apiError(error));
+        this.loadingArchived.set(false);
+      },
+    });
+  }
+
+  loadFamilies(): void {
+    const request = ++this.familiesRequest;
+    this.loadingFamilies.set(true);
+    this.familiesError.set('');
+    this.api.get<Family[]>('/families').subscribe({
+      next: families => {
+        if (request !== this.familiesRequest) return;
+        this.families.set(families);
+        this.loadingFamilies.set(false);
+      },
+      error: error => {
+        if (request !== this.familiesRequest) return;
+        this.familiesError.set(apiError(error));
+        this.loadingFamilies.set(false);
+      },
+    });
+  }
+
+  switchCatalog(tab: 'active' | 'archived'): void {
+    if (this.busy || this.creating() || this.editing() || this.addingTariff() || this.catalogTab() === tab) return;
+    this.catalogTab.set(tab);
+    this.search.set('');
+    this.clearSelection();
+    this.selectFirstVisible();
+  }
+
+  searchPlans(value: string): void {
+    if (this.creating() || this.editing() || this.addingTariff()) return;
+    this.search.set(value);
+    if (this.loadingDetail() || (this.selected() && !this.visiblePlans().some(plan => plan.id === this.selected()?.id))) {
+      this.clearSelection();
+    }
+    if (!this.selected() && !this.loadingDetail()) this.selectFirstVisible();
+  }
+
+  private selectFirstVisible(): void {
+    if (!this.creating() && this.visiblePlans().length) this.open(this.visiblePlans()[0].id);
+  }
+
+  private clearSelection(): void {
+    ++this.detailRequest;
+    ++this.historyRequest;
+    this.selected.set(null);
+    this.history.set([]);
+    this.loadingDetail.set(false);
+    this.loadingHistory.set(false);
+    this.editing.set(false);
+    this.addingTariff.set(false);
+    this.clearMessages();
   }
 
   open(id: number): void {
@@ -91,6 +207,7 @@ export class PlansPage implements OnInit {
     this.editing.set(false);
     this.creating.set(false);
     this.addingTariff.set(false);
+    this.detailTab.set('benefits');
     this.loadingDetail.set(true);
     this.detailError.set('');
     this.historyError.set('');
@@ -112,12 +229,15 @@ export class PlansPage implements OnInit {
     });
   }
 
-  findById(): void {
-    if (this.lookupId != null && Number.isSafeInteger(this.lookupId) && this.lookupId > 0) {
-      this.open(this.lookupId);
-    } else {
-      this.detailError.set('Ingresá un ID de plan válido.');
-    }
+  linkedGroups(planId: number): number {
+    return this.families().filter(family => family.planId === planId).length;
+  }
+
+  variation(index: number): string {
+    const current = this.history()[index];
+    const previous = this.history()[index + 1];
+    if (!previous || !previous.monthlyFee) return '—';
+    return `${PERCENT.format((current.monthlyFee - previous.monthlyFee) / previous.monthlyFee * 100)} %`;
   }
 
   startCreate(): void {
@@ -126,6 +246,7 @@ export class PlansPage implements OnInit {
     this.selected.set(null);
     this.history.set([]);
     this.loadingDetail.set(false);
+    this.loadingHistory.set(false);
     this.creating.set(true);
     this.editing.set(false);
     this.addingTariff.set(false);
@@ -141,7 +262,6 @@ export class PlansPage implements OnInit {
       name: plan.name,
       minAge: plan.minAge,
       maxAge: plan.maxAge,
-      funeralService: plan.funeralService,
       funeralDetails: plan.funeralDetails,
       benefits: plan.benefits.map(benefit => ({ ...benefit })),
     };
@@ -155,8 +275,7 @@ export class PlansPage implements OnInit {
     if (this.busy) return;
     this.editing.set(false);
     this.creating.set(false);
-    this.formError.set('');
-    if (!this.selected() && this.plans().length) this.open(this.plans()[0].id);
+    if (!this.selected() && this.visiblePlans().length) this.open(this.visiblePlans()[0].id);
   }
 
   addBenefit(): void {
@@ -187,8 +306,10 @@ export class PlansPage implements OnInit {
         this.creating.set(false);
         this.editing.set(false);
         this.notice.set(plan ? 'Los cambios del plan se guardaron.' : 'El plan se creó correctamente.');
+        this.catalogTab.set('active');
+        this.search.set('');
         this.selected.set(result);
-        this.history.set([...result.tariffs].reverse());
+        this.history.set([...result.tariffs].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)));
         this.loadHistory(result);
         this.loadPlans();
       },
@@ -207,6 +328,7 @@ export class PlansPage implements OnInit {
     this.tariffError.set('');
     this.notice.set('');
     this.addingTariff.set(true);
+    this.detailTab.set('history');
     this.editing.set(false);
   }
 
@@ -231,22 +353,39 @@ export class PlansPage implements OnInit {
     });
   }
 
-  archive(): void {
+  requestArchive(): void {
     const plan = this.selected();
     if (!this.canManage || !plan?.active || this.busy) return;
-    if (!window.confirm(`¿Archivar el plan «${plan.name}»? Dejará de aparecer en el listado de planes activos.`)) return;
+    this.archiveError.set('');
+    this.loadFamilies();
+    this.archiveDialog?.nativeElement.showModal();
+  }
+
+  closeArchive(): void {
+    if (this.archiving()) return;
+    this.archiveDialog?.nativeElement.close();
+    this.archiveError.set('');
+  }
+
+  archive(): void {
+    const plan = this.selected();
+    if (!this.canManage || !plan?.active || this.busy || this.loadingFamilies() || this.familiesError()) return;
     this.archiving.set(true);
-    this.detailError.set('');
+    this.archiveError.set('');
     this.api.delete(`/plans/${plan.id}`).subscribe({
       next: () => {
         this.archiving.set(false);
+        this.archiveDialog?.nativeElement.close();
         this.selected.set({ ...plan, active: false });
         this.editing.set(false);
         this.addingTariff.set(false);
-        this.notice.set('El plan fue archivado. Podés seguir consultándolo por ID.');
+        this.catalogTab.set('archived');
+        this.search.set('');
+        this.notice.set('El plan fue archivado y sigue disponible en Archivados.');
         this.loadPlans();
+        this.loadArchived();
       },
-      error: error => { this.detailError.set(apiError(error)); this.archiving.set(false); },
+      error: error => { this.archiveError.set(apiError(error)); this.archiving.set(false); },
     });
   }
 
@@ -260,23 +399,19 @@ export class PlansPage implements OnInit {
     return BENEFIT_LABELS[type];
   }
 
-  serviceLabel(type: FuneralService): string {
-    return type === 'PARCELA' ? 'Parcela' : 'Cremación';
-  }
-
   money(amount: number): string { return CURRENCY.format(amount); }
 
   date(value: string): string { return DATE.format(new Date(`${value}T12:00:00`)); }
 
   private loadHistory(plan: Plan): void {
     const request = ++this.historyRequest;
-    this.history.set([...plan.tariffs].reverse());
+    this.history.set([...plan.tariffs].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)));
     this.loadingHistory.set(true);
     this.historyError.set('');
     this.api.get<Tariff[]>(`/plans/${plan.id}/tariffs`).subscribe({
       next: tariffs => {
         if (request !== this.historyRequest || this.selected()?.id !== plan.id) return;
-        this.history.set([...tariffs].reverse());
+        this.history.set([...tariffs].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)));
         this.loadingHistory.set(false);
       },
       error: error => {
@@ -294,13 +429,14 @@ export class PlansPage implements OnInit {
         this.selected.set(plan);
         this.loadHistory(plan);
         this.loadPlans();
+        this.loadArchived();
       },
       error: error => { if (this.selected()?.id === id) this.detailError.set(apiError(error)); },
     });
   }
 
   private validDetails(): PlanDetails | null {
-    const { name, minAge, maxAge, funeralService, funeralDetails, benefits } = this.draft;
+    const { name, minAge, maxAge, funeralDetails, benefits } = this.draft;
     if (!name.trim() || !funeralDetails.trim()) {
       this.formError.set('Completá el nombre y el detalle del servicio funerario.');
       return null;
@@ -316,7 +452,7 @@ export class PlansPage implements OnInit {
     }
     this.formError.set('');
     return {
-      name: name.trim(), minAge, maxAge, funeralService, funeralDetails: funeralDetails.trim(),
+      name: name.trim(), minAge, maxAge, funeralDetails: funeralDetails.trim(),
       benefits: benefits.map(benefit => ({ ...benefit, description: benefit.description.trim(), discountPercent: benefit.discountPercent ?? null })),
     };
   }
@@ -344,7 +480,7 @@ export class PlansPage implements OnInit {
   }
 
   private newDraft(): PlanDraft {
-    return { name: '', minAge: 0, maxAge: 100, funeralService: 'PARCELA', funeralDetails: '', benefits: [] };
+    return { name: '', minAge: 0, maxAge: 100, funeralDetails: '', benefits: [] };
   }
 
   private newTariff(): TariffDraft {

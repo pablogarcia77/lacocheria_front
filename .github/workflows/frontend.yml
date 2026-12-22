@@ -1,0 +1,55 @@
+name: Frontend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 30
+    steps:
+      # El archivo Compose del backend espera los dos repositorios como hermanos.
+      - uses: actions/checkout@v4
+        with:
+          path: lacocheria_front
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: pablogarcia77/lacocheria_back
+          ref: main
+          path: lacocheria_back
+          persist-credentials: false
+      - name: Desplegar frontend sin reiniciar backend
+        env:
+          DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
+        run: |
+          if [[ "$DEPLOY_ENV_FILE" != /* || ! -f "$DEPLOY_ENV_FILE" ]]; then
+            echo 'Configurar DEPLOY_ENV_FILE con la ruta absoluta del .env del servidor' >&2
+            exit 1
+          fi
+          flock -x /tmp/lacocheria-compose.lock \
+            docker compose --env-file "$DEPLOY_ENV_FILE" \
+            -f "$GITHUB_WORKSPACE/lacocheria_back/compose.yaml" -p lacocheria \
+            up -d --build --no-deps frontend
+          curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-connrefused \
+            -o /dev/null http://127.0.0.1:8092/
