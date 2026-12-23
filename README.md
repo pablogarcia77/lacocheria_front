@@ -19,11 +19,11 @@ Con ambos repositorios en directorios hermanos, crear `.env` con las credenciale
 
 ## GitHub Actions
 
-`.github/workflows/frontend.yml` instala dependencias con `npm ci` y compila en pull requests y en `main`. Tras una compilación exitosa en `main` (o una ejecución manual desde `main`), el runner autohospedado Linux reconstruye y reinicia **sólo** el frontend; usa el `compose.yaml` del backend y deja intactos backend y volumen de datos. Los checkouts de ambos repositorios se organizan como directorios hermanos para respetar las rutas del Compose.
+`.github/workflows/frontend.yml` instala npm 11.5.2, las dependencias con `npm ci` y compila en pull requests y en `main`. Tras una compilación exitosa en `main` (o una ejecución manual desde `main`), el runner autohospedado Windows reconstruye y reinicia **sólo** el frontend; usa el `compose.yaml` del backend y deja intactos backend y volumen de datos. Los checkouts de ambos repositorios se organizan como directorios hermanos para respetar las rutas del Compose.
 
-Configurar en **ambos** repositorios la variable de GitHub Actions `DEPLOY_ENV_FILE` con la ruta absoluta al `.env` del servidor, fuera de Git. El runner necesita etiquetas `self-hosted` y `Linux`, Docker Compose v2 y `flock`, y acceso de lectura a ambos repositorios. El backend debe estar iniciado antes del primer despliegue sólo del frontend; las instrucciones de arranque completo están en el README del backend. Los pull requests no ejecutan código en el runner del servidor.
-El runner necesita además `curl` para comprobar que la página principal responde correctamente tras publicar.
-El despliegue construye los checkouts de GitHub: `Dockerfile`, `nginx.conf`, `src/` y `scripts/` deben estar publicados en `main` del frontend, y `compose.yaml` y `Dockerfile` en `main` del backend. Los archivos locales sin commit no estarán disponibles para Actions.
+Configurar en **ambos** repositorios la variable de GitHub Actions `DEPLOY_ENV_FILE` con la ruta absoluta de Windows al `.env` del servidor, fuera de Git. El runner necesita etiquetas `self-hosted` y `Windows`, Docker Desktop en modo contenedores Linux y Docker Compose v2 accesibles por su cuenta de servicio. El backend debe estar iniciado antes del primer despliegue sólo del frontend; las instrucciones de arranque completo están en el README del backend. Los pull requests no ejecutan código en el runner del servidor.
+El despliegue comprueba que la página principal responde con HTTP 200 y usa un mutex de Windows para serializar despliegues concurrentes.
+Los checkouts de Actions usan GitHub: `Dockerfile`, `nginx.conf`, `src/` y `scripts/` deben estar publicados en `main` del frontend, y `compose.yaml` y `Dockerfile` en `main` del backend.
 
 ## URL del backend por entorno
 

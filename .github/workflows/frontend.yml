@@ -26,7 +26,7 @@ jobs:
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: [self-hosted, Linux]
+    runs-on: [self-hosted, Windows]
     timeout-minutes: 30
     steps:
       # El archivo Compose del backend espera los dos repositorios como hermanos.
@@ -41,16 +41,35 @@ jobs:
           path: lacocheria_back
           persist-credentials: false
       - name: Desplegar frontend sin reiniciar backend
+        shell: powershell
         env:
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
         run: |
-          if [[ "$DEPLOY_ENV_FILE" != /* || ! -f "$DEPLOY_ENV_FILE" ]]; then
-            echo 'Configurar DEPLOY_ENV_FILE con la ruta absoluta del .env del servidor' >&2
-            exit 1
-          fi
-          flock -x /tmp/lacocheria-compose.lock \
-            docker compose --env-file "$DEPLOY_ENV_FILE" \
-            -f "$GITHUB_WORKSPACE/lacocheria_back/compose.yaml" -p lacocheria \
-            up -d --build --no-deps frontend
-          curl --fail --silent --show-error --retry 10 --retry-delay 2 --retry-connrefused \
-            -o /dev/null http://127.0.0.1:8092/
+          if ([string]::IsNullOrWhiteSpace($env:DEPLOY_ENV_FILE) -or
+              -not [System.IO.Path]::IsPathRooted($env:DEPLOY_ENV_FILE) -or
+              -not (Test-Path -LiteralPath $env:DEPLOY_ENV_FILE -PathType Leaf)) {
+            throw 'Configurar DEPLOY_ENV_FILE con la ruta absoluta del .env del servidor'
+          }
+          $compose = Join-Path $env:GITHUB_WORKSPACE 'lacocheria_back\compose.yaml'
+          $mutex = [System.Threading.Mutex]::new($false, 'Global\LaCocheriaCompose')
+          $locked = $false
+          try {
+            $locked = $mutex.WaitOne(600000)
+            if (-not $locked) { throw 'No se pudo obtener el bloqueo de despliegue' }
+            docker compose --env-file $env:DEPLOY_ENV_FILE -f $compose -p lacocheria up -d --build --no-deps frontend
+            if ($LASTEXITCODE -ne 0) { throw 'Falló el despliegue del frontend' }
+          } finally {
+            if ($locked) { $mutex.ReleaseMutex() }
+            $mutex.Dispose()
+          }
+          $ready = $false
+          for ($attempt = 1; $attempt -le 15; $attempt++) {
+            try {
+              $response = Invoke-WebRequest -Uri 'http://127.0.0.1:8092/' -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
+              if ($response.StatusCode -eq 200) { $ready = $true; break }
+            } catch {
+              Write-Host "Esperando frontend (intento $attempt/15)"
+            }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $ready) { throw 'El frontend no respondió con HTTP 200' }
