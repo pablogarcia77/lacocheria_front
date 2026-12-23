@@ -40,7 +40,7 @@ jobs:
           ref: main
           path: lacocheria_back
           persist-credentials: false
-      - name: Desplegar frontend sin reiniciar backend
+      - name: Desplegar frontend con dependencias disponibles
         shell: powershell
         env:
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
@@ -51,12 +51,13 @@ jobs:
             throw 'Configurar DEPLOY_ENV_FILE con la ruta absoluta del .env del servidor'
           }
           $compose = Join-Path $env:GITHUB_WORKSPACE 'lacocheria_back\compose.yaml'
+          $serverCompose = Join-Path $env:GITHUB_WORKSPACE 'lacocheria_back\compose.server.yaml'
           $mutex = [System.Threading.Mutex]::new($false, 'Global\LaCocheriaCompose')
           $locked = $false
           try {
             $locked = $mutex.WaitOne(600000)
             if (-not $locked) { throw 'No se pudo obtener el bloqueo de despliegue' }
-            docker compose --env-file $env:DEPLOY_ENV_FILE -f $compose -p lacocheria up -d --build --no-deps frontend
+            docker compose --env-file $env:DEPLOY_ENV_FILE -f $compose -f $serverCompose -p lacocheria up -d --build frontend
             if ($LASTEXITCODE -ne 0) { throw 'Falló el despliegue del frontend' }
           } finally {
             if ($locked) { $mutex.ReleaseMutex() }
