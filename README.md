@@ -15,15 +15,13 @@ Abrir `http://localhost:4200`. El servidor Angular redirige `/api` a `http://loc
 
 ## Docker
 
-Con ambos repositorios en directorios hermanos, crear `.env` con las credenciales del administrador y la clave JWT en el backend; ejecutar `docker compose up -d --build` desde su raíz. La web queda en `http://localhost:8092/`, con nginx redirigiendo `/api` al backend interno. La base H2 reside en un volumen Docker persistente; instrucciones completas en el README del backend.
+Con ambos repositorios en directorios hermanos, crear `.env` con las credenciales del administrador y la clave JWT en el backend; ejecutar `docker compose up -d --build` desde su raíz para desarrollo local con H2. La web queda en `http://localhost:8092/`, con nginx redirigiendo `/api` al backend interno. En el servidor Windows, usar también `compose.server.yaml` para PostgreSQL persistente; instrucciones y advertencias operativas en el README del backend.
 
 ## GitHub Actions
 
-`.github/workflows/frontend.yml` instala npm 11.5.2, las dependencias con `npm ci` y compila en pull requests y en `main`. Tras una compilación exitosa en `main` (o una ejecución manual desde `main`), el runner autohospedado Windows reconstruye y reinicia **sólo** el frontend; usa el `compose.yaml` del backend y deja intactos backend y volumen de datos. Los checkouts de ambos repositorios se organizan como directorios hermanos para respetar las rutas del Compose.
+`.github/workflows/frontend.yml` instala npm 11.5.2, las dependencias con `npm ci` y compila en pull requests y en `main`. Tras una compilación exitosa en `main` (o una ejecución manual desde `main`), el runner autohospedado Windows construye el frontend con `compose.yaml` y `compose.server.yaml` del backend; si la pila aún no existe, inicia también PostgreSQL y backend. No ejecuta `down` ni elimina el volumen de PostgreSQL. Los checkouts de ambos repositorios se organizan como directorios hermanos.
 
-Configurar en **ambos** repositorios la variable de GitHub Actions `DEPLOY_ENV_FILE` con la ruta absoluta de Windows al `.env` del servidor, fuera de Git. El runner necesita etiquetas `self-hosted` y `Windows`, Docker Desktop en modo contenedores Linux y Docker Compose v2 accesibles por su cuenta de servicio. El backend debe estar iniciado antes del primer despliegue sólo del frontend; las instrucciones de arranque completo están en el README del backend. Los pull requests no ejecutan código en el runner del servidor.
-El despliegue comprueba que la página principal responde con HTTP 200 y usa un mutex de Windows para serializar despliegues concurrentes.
-Los checkouts de Actions usan GitHub: `Dockerfile`, `nginx.conf`, `src/` y `scripts/` deben estar publicados en `main` del frontend, y `compose.yaml` y `Dockerfile` en `main` del backend.
+En ambos repositorios, `DEPLOY_ENV_FILE` apunta al `.env` absoluto del servidor (`C:\apps\lacocheria\.env`), fuera de Git. El runner tiene etiquetas `self-hosted` y `Windows` y necesita acceder al motor Linux de Docker Desktop y a Docker Compose. Los despliegues usan un mutex de Windows para no solaparse y comprueban HTTP 200 en la web; los pull requests no ejecutan código en el servidor. `Dockerfile`, `nginx.conf`, `src/`, `scripts/` y los archivos Compose del backend deben estar publicados en `main`. Docker Desktop en Windows Server no tiene soporte oficial; el README del backend describe los límites de arranque, privilegios y copias de seguridad.
 
 ## URL del backend por entorno
 
