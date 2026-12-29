@@ -3,10 +3,10 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, Elem
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { Subject, catchError, forkJoin, of, switchMap, timer } from 'rxjs';
 import { ApiService, apiError } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Family, FamilyInput, FuneralService, Installment, Member, Plan, Relationship } from '../../core/models';
+import { Family, FamilyInput, FuneralService, Installment, LegacyCertificate, LegacyCertificateSummary, Member, Plan, Relationship } from '../../core/models';
 
 type View = 'list' | 'details' | 'create' | 'edit';
 type FamilyDraft = Omit<FamilyInput, 'funeralService'> & { funeralService: FuneralService | null };
@@ -141,6 +141,96 @@ type FamilyDraft = Omit<FamilyInput, 'funeralService'> & { funeralService: Funer
           </div>
         }
       </div>
+
+      <section class="panel space-y-5 p-4 sm:p-6" aria-labelledby="legacy-title">
+        <div>
+          <p class="eyebrow">Archivo de consulta · separado del padrón actual</p>
+          <h2 id="legacy-title" class="text-lg font-semibold text-slate-900">Histórico SEPELIO</h2>
+          <p class="mt-1 text-sm text-slate-600">Buscá por nombre de titular o integrante. Los certificados históricos no forman parte de las familias ni de las cuotas actuales.</p>
+        </div>
+        <div class="field">
+          <label for="legacy-search">Nombre en el histórico</label>
+          <input id="legacy-search" name="legacySearch" type="search" [ngModel]="legacyQuery"
+            (ngModelChange)="setLegacySearch($event)" autocomplete="off"
+            aria-controls="legacy-results" placeholder="Nombre o apellido" />
+        </div>
+        <div id="legacy-results" aria-live="polite">
+          @if (legacyLoading) {
+            <p class="text-sm text-slate-600" role="status">Buscando certificados…</p>
+          } @else if (legacyError) {
+            <p class="alert-error" role="alert">{{ legacyError }}</p>
+          } @else if (legacyQuery.trim().length < 2) {
+            <p class="text-sm text-slate-600">Escribí al menos dos caracteres del nombre.</p>
+          } @else if (legacyResults.length === 0) {
+            <p class="empty-state" role="status">No se encontraron certificados para ese nombre.</p>
+          } @else {
+            <p class="mb-2 text-xs text-slate-600">Hasta 50 certificados por búsqueda. Si no aparece el que buscás, precisá el nombre.</p>
+            <ul class="space-y-2">
+              @for (certificate of legacyResults; track certificate.number) {
+                <li>
+                  <button type="button" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-emerald-50 focus-visible:bg-emerald-50"
+                    (click)="selectLegacyCertificate(certificate.number)"
+                    [attr.aria-pressed]="legacySelectedNumber === certificate.number">
+                    <strong class="block text-sm text-slate-900">{{ certificate.holder || 'Titular sin dato' }}</strong>
+                    <span class="block text-xs tabular-nums text-slate-600">Certificado N.º {{ certificate.number }} · Plan histórico {{ certificate.planCode || 'Sin dato' }} · Estado {{ legacyStatus(certificate.status) }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+        @if (legacySelectedNumber) {
+          <section class="border-t border-slate-200 pt-5" aria-labelledby="legacy-detail-title">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="legacy-detail-title" class="text-base font-semibold text-slate-900">Certificado histórico N.º {{ legacySelectedNumber }}</h3>
+              <button type="button" class="btn-quiet" (click)="closeLegacyCertificate()">Cerrar detalle</button>
+            </div>
+            @if (legacyDetailLoading) {
+              <p class="mt-3 text-sm text-slate-600" role="status">Cargando certificado…</p>
+            } @else if (legacyDetailError) {
+              <p class="alert-error mt-3" role="alert">{{ legacyDetailError }}</p>
+            } @else if (legacyDetail; as certificate) {
+              <div class="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+                <p>Titular: {{ certificate.summary.holder || 'Sin dato' }}</p>
+                <p>Estado: {{ legacyStatus(certificate.summary.status) }}</p>
+                <p>Plan histórico: {{ certificate.summary.planCode || 'Sin dato' }}</p>
+                <p>Ingreso: {{ certificate.joinedOn ? (certificate.joinedOn | date:'dd/MM/yyyy') : 'Sin dato' }}</p>
+                <p>Domicilio: {{ certificate.address || 'Sin dato' }}</p>
+                <p>Teléfono: {{ certificate.phone || 'Sin dato' }}</p>
+              </div>
+              <h4 class="mt-5 font-semibold text-slate-900">Integrantes</h4>
+              @if (certificate.members.length === 0) {
+                <p class="mt-2 text-sm text-slate-600">No hay integrantes registrados para este certificado.</p>
+              } @else {
+                <div class="table-wrap mt-2">
+                  <table class="w-full min-w-[650px] text-left text-sm">
+                    <thead><tr class="border-b border-slate-200 text-slate-600">
+                      <th scope="col" class="px-3 py-3 font-medium">Secuencia</th>
+                      <th scope="col" class="px-3 py-3 font-medium">Nombre</th>
+                      <th scope="col" class="px-3 py-3 font-medium">DNI</th>
+                      <th scope="col" class="px-3 py-3 font-medium">Nacimiento</th>
+                      <th scope="col" class="px-3 py-3 font-medium">Vínculo (código)</th>
+                      <th scope="col" class="px-3 py-3 font-medium">Estado</th>
+                    </tr></thead>
+                    <tbody>
+                      @for (member of certificate.members; track member.sequence) {
+                        <tr class="border-b border-slate-100 last:border-0">
+                          <td class="px-3 py-3 tabular-nums">{{ member.sequence }}</td>
+                          <td class="px-3 py-3">{{ member.name || 'Sin dato' }}</td>
+                          <td class="px-3 py-3 tabular-nums">{{ member.documentNumber || 'Sin dato' }}</td>
+                          <td class="px-3 py-3 tabular-nums">{{ member.birthDate ? (member.birthDate | date:'dd/MM/yyyy') : 'Sin dato' }}</td>
+                          <td class="px-3 py-3">{{ member.relationshipCode || 'Sin dato' }}</td>
+                          <td class="px-3 py-3">{{ legacyStatus(member.status) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            }
+          </section>
+        }
+      </section>
 
       @if (loadingDetails) {
         <div class="panel p-4 sm:p-6" role="status">Cargando detalle de la familia…</div>
@@ -371,12 +461,54 @@ export class FamiliesPage implements OnInit {
   formError = '';
   success = '';
   private detailRequest = 0;
+  private readonly legacySearchRequests = new Subject<string>();
+  private readonly legacyDetailRequests = new Subject<string | null>();
+  legacyQuery = '';
+  legacyResults: LegacyCertificateSummary[] = [];
+  legacyLoading = false;
+  legacyError = '';
+  legacySelectedNumber: string | null = null;
+  legacyDetail: LegacyCertificate | null = null;
+  legacyDetailLoading = false;
+  legacyDetailError = '';
   readonly today = this.localToday();
 
   get canWrite(): boolean { return this.auth.can(['ADMINISTRADOR', 'VENDEDOR']); }
   get activePlansAvailable(): boolean { return this.plans.some(plan => plan.active); }
 
   ngOnInit(): void {
+    this.legacySearchRequests.pipe(
+      switchMap(query => query
+        ? timer(300).pipe(
+            switchMap(() => this.api.get<LegacyCertificateSummary[]>(
+              `/legacy/certificates/search?q=${encodeURIComponent(query)}&limit=50`)),
+            catchError(error => {
+              this.legacyError = apiError(error);
+              return of([]);
+            }),
+          )
+        : of([])),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(results => {
+      this.legacyResults = results;
+      this.legacyLoading = false;
+      this.cdr.markForCheck();
+    });
+    this.legacyDetailRequests.pipe(
+      switchMap(number => number
+        ? this.api.get<LegacyCertificate>(`/legacy/certificates/${encodeURIComponent(number)}`).pipe(
+            catchError(error => {
+              this.legacyDetailError = apiError(error);
+              return of(null);
+            }),
+          )
+        : of(null)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(detail => {
+      this.legacyDetail = detail;
+      this.legacyDetailLoading = false;
+      this.cdr.markForCheck();
+    });
     const familyIdParam = this.route.snapshot.queryParamMap.get('familyId');
     const familyId = familyIdParam === null ? null : Number(familyIdParam);
     if (familyId !== null && Number.isSafeInteger(familyId) && familyId > 0) {
@@ -387,6 +519,36 @@ export class FamiliesPage implements OnInit {
     }
     this.loadFamilies();
     this.loadPlans();
+  }
+
+  setLegacySearch(value: string): void {
+    this.legacyQuery = value;
+    this.legacyResults = [];
+    this.legacyError = '';
+    const query = value.trim();
+    this.legacyLoading = query.length >= 2;
+    this.closeLegacyCertificate();
+    this.legacySearchRequests.next(query.length >= 2 ? query : '');
+  }
+
+  selectLegacyCertificate(number: string): void {
+    this.legacySelectedNumber = number;
+    this.legacyDetail = null;
+    this.legacyDetailError = '';
+    this.legacyDetailLoading = true;
+    this.legacyDetailRequests.next(number);
+  }
+
+  closeLegacyCertificate(): void {
+    this.legacySelectedNumber = null;
+    this.legacyDetail = null;
+    this.legacyDetailError = '';
+    this.legacyDetailLoading = false;
+    this.legacyDetailRequests.next(null);
+  }
+
+  legacyStatus(status: string): string {
+    return status === 'B' ? 'B · Baja' : status || 'Sin dato';
   }
 
   loadFamilies(): void {

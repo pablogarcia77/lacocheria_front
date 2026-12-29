@@ -15,6 +15,22 @@ export interface Plan extends PlanDetails { id: number; active: boolean; tariffs
 export interface Member { dni: string; name: string; phone: string; address: string; birthDate: string; relationship: Relationship; relationshipDescription: string | null; }
 export interface Family { id: number; planId: number; funeralService: FuneralService | null; members: Member[]; }
 export interface FamilyInput { planId: number; funeralService: FuneralService; members: Member[]; }
+export interface LegacyCertificateSummary { number: string; holder: string; planCode: string; status: string; }
+export interface LegacyCertificateMember {
+  sequence: string;
+  name: string;
+  documentNumber: string | null;
+  birthDate: string | null;
+  relationshipCode: string;
+  status: string;
+}
+export interface LegacyCertificate {
+  summary: LegacyCertificateSummary;
+  address: string;
+  phone: string;
+  joinedOn: string | null;
+  members: LegacyCertificateMember[];
+}
 export type PaymentMethod = 'EFECTIVO' | 'TRANSFERENCIA' | 'DEBITO' | 'CREDITO';
 export interface Payment { id: number; amount: number; paymentDate: string; reference: string; method: PaymentMethod | null; }
 export interface AmountChange { id: number; oldAmount: number; newAmount: number; changedAt: string; tariffId: number; }
